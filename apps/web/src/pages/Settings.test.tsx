@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Settings } from './Settings.js'
-import type { AutoDetectRoot, SecretSummary } from '../api/types.js'
+import type { AutoDetectRoot, SecretSummary, SkillsRootState } from '../api/types.js'
 
 function stubFetch(handler: (url: string, init?: RequestInit) => { status: number; body: unknown }) {
   vi.stubGlobal(
@@ -37,7 +37,17 @@ const secret: SecretSummary = {
   updatedAt: '2026-01-02T00:00:00.000Z'
 }
 
+const defaultSkillsRoot: SkillsRootState = {
+  path: '/Users/dev/.claude/skills',
+  source: 'default',
+  defaultPath: '/Users/dev/.claude/skills',
+  exists: true
+}
+
 function defaultHandler(url: string) {
+  if (url.includes('/settings/skills-root')) {
+    return { status: 200, body: defaultSkillsRoot }
+  }
   if (url.includes('/auto-detect-roots')) {
     return { status: 200, body: [root] }
   }
@@ -193,5 +203,135 @@ describe('Settings', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'やめる' }))
 
     expect(deleteCalled).toBe(false)
+  })
+
+  describe('Skill の読み取り元', () => {
+    function skillsRootHandler(
+      state: { current: SkillsRootState },
+      onWrite?: (method: string, body: unknown) => { status: number; body: unknown } | undefined
+    ) {
+      return (url: string, init?: RequestInit) => {
+        if (url.includes('/settings/skills-root')) {
+          if (init?.method === 'PUT' || init?.method === 'DELETE') {
+            const body = init.body ? JSON.parse(String(init.body)) : undefined
+            const handled = onWrite?.(init.method, body)
+            if (handled) {
+              return handled
+            }
+          }
+          return { status: 200, body: state.current }
+        }
+        return defaultHandler(url)
+      }
+    }
+
+    it('shows the folder in use and that it is the default', async () => {
+      stubFetch(defaultHandler)
+      renderSettings()
+
+      await waitFor(() => expect(screen.getByText('/Users/dev/.claude/skills')).toBeDefined())
+      expect(screen.getByText('既定')).toBeDefined()
+    })
+
+    // The reason to change this at all is not obvious from the screen alone:
+    // Claude Code loads ~/.claude/skills everywhere, so those cannot be handed
+    // out per project.
+    it('explains why a separate folder is needed', async () => {
+      stubFetch(defaultHandler)
+      renderSettings()
+
+      await waitFor(() => expect(screen.getByText(/全プロジェクトで常に読み込みます/)).toBeDefined())
+    })
+
+    it('saves a new folder and shows it as set', async () => {
+      const state = { current: defaultSkillsRoot }
+      let sentPath: unknown
+      stubFetch(
+        skillsRootHandler(state, (method, body) => {
+          if (method === 'PUT') {
+            sentPath = (body as { path: string }).path
+            state.current = { ...defaultSkillsRoot, path: '/Users/dev/library', source: 'setting' }
+            return { status: 200, body: state.current }
+          }
+          return undefined
+        })
+      )
+      renderSettings()
+
+      await waitFor(() => expect(screen.getByText('/Users/dev/.claude/skills')).toBeDefined())
+      const userEvent = (await import('@testing-library/user-event')).default
+      await userEvent.type(screen.getByRole('textbox', { name: 'Skill を読み込むフォルダ' }), '~/library')
+      await userEvent.click(screen.getByRole('button', { name: '保存' }))
+
+      await waitFor(() => expect(screen.getByText('/Users/dev/library')).toBeDefined())
+      expect(sentPath).toBe('~/library')
+      expect(screen.getByText('設定済み')).toBeDefined()
+    })
+
+    it('shows why the server refused a folder', async () => {
+      const state = { current: defaultSkillsRoot }
+      stubFetch(
+        skillsRootHandler(state, (method) =>
+          method === 'PUT' ? { status: 400, body: { error: 'フォルダが見つかりません: /nope' } } : undefined
+        )
+      )
+      renderSettings()
+
+      await waitFor(() => expect(screen.getByText('/Users/dev/.claude/skills')).toBeDefined())
+      const userEvent = (await import('@testing-library/user-event')).default
+      await userEvent.type(screen.getByRole('textbox', { name: 'Skill を読み込むフォルダ' }), '/nope')
+      await userEvent.click(screen.getByRole('button', { name: '保存' }))
+
+      await waitFor(() => expect(screen.getByText('フォルダが見つかりません: /nope')).toBeDefined())
+    })
+
+    it('offers going back to the default only once a folder is set, and does so', async () => {
+      const state = {
+        current: { ...defaultSkillsRoot, path: '/Users/dev/library', source: 'setting' } as SkillsRootState
+      }
+      let deleted = false
+      stubFetch(
+        skillsRootHandler(state, (method) => {
+          if (method === 'DELETE') {
+            deleted = true
+            state.current = defaultSkillsRoot
+            return { status: 200, body: state.current }
+          }
+          return undefined
+        })
+      )
+      renderSettings()
+
+      await waitFor(() => expect(screen.getByText('/Users/dev/library')).toBeDefined())
+      const userEvent = (await import('@testing-library/user-event')).default
+      await userEvent.click(screen.getByRole('button', { name: '既定に戻す' }))
+
+      await waitFor(() => expect(screen.getByText('/Users/dev/.claude/skills')).toBeDefined())
+      expect(deleted).toBe(true)
+      expect(screen.queryByRole('button', { name: '既定に戻す' })).toBeNull()
+    })
+
+    it('locks the field while the environment pins the folder', async () => {
+      const state = {
+        current: { ...defaultSkillsRoot, path: '/env/skills', source: 'override' } as SkillsRootState
+      }
+      stubFetch(skillsRootHandler(state))
+      renderSettings()
+
+      await waitFor(() => expect(screen.getByText('/env/skills')).toBeDefined())
+      expect(screen.getByText('環境変数で固定')).toBeDefined()
+      expect(screen.getByRole('textbox', { name: 'Skill を読み込むフォルダ' })).toHaveProperty('disabled', true)
+      expect(screen.getByRole('button', { name: '保存' })).toHaveProperty('disabled', true)
+    })
+
+    it('warns when the folder it points at is gone', async () => {
+      const state = {
+        current: { ...defaultSkillsRoot, path: '/Users/dev/library', source: 'setting', exists: false } as SkillsRootState
+      }
+      stubFetch(skillsRootHandler(state))
+      renderSettings()
+
+      await waitFor(() => expect(screen.getByText(/このフォルダが見つかりません/)).toBeDefined())
+    })
   })
 })

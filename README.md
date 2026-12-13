@@ -1,6 +1,6 @@
 # skillam
 
-Claude Code の設定を、IAM のロールのように管理するローカルツール。
+プロジェクトごとに、Claude Code で使う Skill・MCP サーバー・権限のセットを付け替える Mac アプリ。
 
 複数のプロジェクトを横断して Claude Code を使っていると、「このディレクトリではどの Skill が使えるか」「どの MCP サーバーに繋ぐか」「どんな tool permissions を与えるか」が、プロジェクトごとに `.claude/settings.json` と `.mcp.json` へ手で書き散らされていく。skillam はそれを **ロール** という単位にまとめ、プロジェクト（ディレクトリ）へ割り当てて適用する。
 
@@ -16,6 +16,49 @@ Claude Code の設定を、IAM のロールのように管理するローカル�
         └─ 割り当て ─→ プロジェクト（ディレクトリ）
                           └─ 適用 ─→ 実ファイルへマージ書き込み
 ```
+
+## インストール
+
+```bash
+brew tap yut0takagi/tap
+brew trust --cask yut0takagi/tap/skillam
+brew install --cask skillam
+```
+
+アプリと一緒に `skillam` コマンド（[ドリフト検知](#ドリフト検知)の `skillam check`）も入る。
+
+`brew trust` が要るのは、Homebrew が公式以外の tap の Cask を、明示的に
+信頼するまで読み込まないため（Homebrew 6.0.20 で確認）。省くと
+`Refusing to load cask ... from untrusted tap` で止まる。
+
+すでに `.dmg` で `/Applications/skillam.app` を入れている場合は、
+最後の行を `brew install --cask --adopt skillam` にする。入れ直しにならず、
+今あるアプリがそのまま Homebrew 管理下に入る。
+
+macOS Ventura 以降。Homebrew を使わないなら
+[Releases](https://github.com/yut0takagi/skillam/releases) の `.dmg` を開く
+（Apple Silicon は `-arm64` が付いているほう、Intel は付いていないほう）。
+
+更新は `brew upgrade --cask skillam`。アンインストールは
+`brew uninstall --cask skillam` で、このとき `~/.skillam` のデータは残る。
+データまで消すなら `--zap` を足すが、**適用履歴が消えると、skillam が既に
+書いた設定を「skillam が書いたもの」と判別できなくなる**ので、消す前に
+[packaging/homebrew/README.md](packaging/homebrew/README.md) を読んでほしい。
+
+## はじめかた
+
+1. **設定 → Skill の読み取り元** で、ロールに入れたい Skill を置いたフォルダを指定する（例: `~/.skillam/library`）
+2. **設定** で自動検出ルート（例: `~/Develop`）を登録する
+3. **プロジェクト** に未登録の候補が並ぶので、管理したいものを登録する
+4. **ロール** を作り、カタログから Skill などを選ぶ
+5. **プロジェクト詳細** でロールを割り当て、プレビューで差分を確認してから適用する
+
+プレビューはディスクに一切書き込まない。適用を押すまで、プロジェクトのファイルは変わらない。
+
+読み取り元を `~/.claude/skills` 以外にするのは、Claude Code が `~/.claude/skills`
+の Skill を全プロジェクトで常に読み込むため。そこに置いたままでは、ロールで
+付け外しできない。ロールで配りたい Skill は別のフォルダに置き、そこを読み取り元に
+する。何も指定しなければ `~/.claude/skills` を読む。
 
 ## 中心にある約束
 
@@ -62,39 +105,9 @@ Claude Code の設定を、IAM のロールのように管理するローカル�
 位置に縛られない。適用プレビューには各項目の**出どころ**が出るので、
 「なぜこれが入っているのか」を経路まで遡って確認できる。
 
-**現時点の制限**: プロジェクトのグループ所属は画面では表示のみで、
-変更は `PUT /projects/:id/groups` を直接叩く必要がある。
-スコープがどのプロジェクトに当たっているかの一覧も画面には無い。
+## リポジトリから動かす
 
-## 使い方
-
-### インストールする
-
-```bash
-brew tap yut0takagi/tap
-brew trust --cask yut0takagi/tap/skillam
-brew install --cask skillam
-```
-
-`brew trust` が要るのは、Homebrew が公式以外の tap の Cask を、明示的に
-信頼するまで読み込まないため（Homebrew 6.0.20 で確認）。省くと
-`Refusing to load cask ... from untrusted tap` で止まる。
-
-すでに `.dmg` で `/Applications/skillam.app` を入れている場合は、
-最後の行を `brew install --cask --adopt skillam` にする。入れ直しにならず、
-今あるアプリがそのまま Homebrew 管理下に入る。
-
-macOS Ventura 以降。Homebrew を使わないなら
-[Releases](https://github.com/yut0takagi/skillam/releases) の `.dmg` を開く
-（Apple Silicon は `-arm64` が付いているほう、Intel は付いていないほう）。
-
-更新は `brew upgrade --cask skillam`。アンインストールは
-`brew uninstall --cask skillam` で、このとき `~/.skillam` のデータは残る。
-データまで消すなら `--zap` を足すが、**適用履歴が消えると、skillam が既に
-書いた設定を「skillam が書いたもの」と判別できなくなる**ので、消す前に
-[packaging/homebrew/README.md](packaging/homebrew/README.md) を読んでほしい。
-
-以下は、リポジトリから動かす場合。必要なもの: Node.js 20 以上、macOS（キーチェーン連携のため）。
+必要なもの: Node.js 20 以上、macOS（キーチェーン連携のため）。
 
 ### デスクトップアプリとして起動する
 
@@ -120,24 +133,24 @@ npm run dev
 SKILLAM_DB_PATH=/tmp/scratch.db npm run dev
 ```
 
-最初にやること:
-
-1. **設定** で自動検出ルート（例: `~/Develop`）を登録する
-2. **プロジェクト** に未登録の候補が並ぶので、管理したいものを登録する
-3. **ロール** を作り、カタログから Skill などを選ぶ
-4. **プロジェクト詳細** でロールを割り当て、プレビューで差分を確認してから適用する
-
-プレビューはディスクに一切書き込まない。適用を押すまで、プロジェクトのファイルは変わらない。
+画面での操作は[はじめかた](#はじめかた)と同じ。
 
 ## ドリフト検知
 
 適用したあとに、skillam が書いた設定が誰かに変えられていないかを調べる。
 
 ```bash
-npx skillam check              # 登録済みの全プロジェクト
-npx skillam check <path>       # 1つだけ
-npx skillam check --json       # 機械可読
+skillam check              # 登録済みの全プロジェクト
+skillam check <path>       # 1つだけ
+skillam check --json       # 機械可読
 ```
+
+`skillam` コマンドは Homebrew で入れると PATH に入る。`.dmg` で入れた場合は
+`/Applications/skillam.app/Contents/Resources/bin/skillam check` で同じものが動く。
+リポジトリから動かす場合は、`npm run build -w @skillam/server` のあと
+`node apps/server/dist/cli.js check`。
+
+データベースは画面と同じ `~/.skillam/skillam.db` を読む（`SKILLAM_DB_PATH` で変えられる）。
 
 | 終了コード | 意味 |
 |---|---|
@@ -175,7 +188,7 @@ Roles 画面から JSON で持ち出し・取り込みができる。
 
 Skill をシンボリックリンクにしているのは、元ファイルを直せば全プロジェクトへ即座に反映されるため。`hooks` と `enabledPlugins` は読み書きしない。
 
-`~/.claude/skills/` 配下の Skill は全プロジェクトで自動的に有効になるため、skillam からプロジェクト単位で無効化することはできない。適用でできるのは追加方向のみ。
+`~/.claude/skills/` 配下の Skill は全プロジェクトで自動的に有効になるため、skillam からプロジェクト単位で無効化することはできない。適用でできるのは追加方向のみ。プロジェクトごとに付け外ししたい Skill は、`~/.claude/skills` の外に置いて **設定 → Skill の読み取り元** に指定する。
 
 ## シークレット
 
@@ -316,8 +329,10 @@ apps/
       scopes/    パス前方一致のスコープ（配布経路）
       apply/     差分計算とマージ適用
       secrets/   キーチェーン連携・暗号化
+      settings/  アプリ設定（Skill の読み取り元）
       db/        スキーマとマイグレーション
   desktop/       Electron のメインプロセス
+    bin/skillam  CLI の入口。.app に同梱し、Homebrew が PATH に置く
   web/           Vite + React
     src/
       api/       型付き API クライアント
@@ -338,7 +353,7 @@ docs/
 | 変数 | 既定値 | 用途 |
 |---|---|---|
 | `SKILLAM_DB_PATH` | `~/.skillam/skillam.db` | データベースの場所 |
-| `SKILLAM_USER_SKILLS_ROOT` | `~/.claude/skills` | Skill をスキャンする先 |
+| `SKILLAM_USER_SKILLS_ROOT` | 画面の設定、なければ `~/.claude/skills` | Skill をスキャンする先。指定すると画面の設定より優先され、画面からは変更できなくなる |
 | `SKILLAM_USER_AGENTS_ROOT` | `~/.claude/agents` | Agent をスキャンする先 |
 | `SKILLAM_PLUGINS_CACHE_ROOT` | `~/.claude/plugins/cache` | プラグイン由来の Skill / Agent をスキャンする先 |
 | `SKILLAM_CLAUDE_JSON_PATH` | `~/.claude.json` | MCP サーバー定義の読み取り元 |
@@ -356,16 +371,17 @@ SKILLAM_USER_SKILLS_ROOT=~/backup/claude/skills npm run dev
 ## 開発
 
 ```bash
-npm test                                    # server + web
+npm test                                    # server + web + desktop
 npm run test -w @skillam/server
 npm run test -w @skillam/web
+npm run test -w @skillam/desktop
 npx tsc --noEmit -p apps/server/tsconfig.json
 npx tsc --noEmit -p apps/web/tsconfig.json
 ```
 
 テストはすべて一時ディレクトリとインメモリ DB を使う。実際の `~/.claude` や `~/.skillam` には触れない。
 
-ルートの `vitest.config.mts` が両 workspace を projects として束ねているので、`npx vitest run` を直接叩いても各 workspace の設定（web の jsdom など）が使われる。
+ルートの `vitest.config.mts` が3つの workspace を projects として束ねているので、`npx vitest run` を直接叩いても各 workspace の設定（web の jsdom など）が使われる。
 
 作業中の設計と進捗は [docs/ROLE-COMPOSITION.md](docs/ROLE-COMPOSITION.md) と [docs/HANDOFF.md](docs/HANDOFF.md)。
 

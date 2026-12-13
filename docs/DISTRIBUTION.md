@@ -82,6 +82,10 @@ spctl -a -vvv -t install apps/desktop/release/mac-arm64/skillam.app
   が GitHub の公表する digest から version と両 arch を書き換える
 - **tap は `yut0takagi/homebrew-tap`。** Homebrew がリポジトリ名を
   `homebrew-` で始めることを要求するため、skillam 本体とは別リポジトリになる
+- **`skillam` コマンドも Cask が入れる。** `binary` スタンザが .app 内の
+  `Contents/Resources/bin/skillam` を PATH にリンクする（仕組みは
+  [CLI の入口](#cli-の入口skillam-check)）。0.3.0 より前の `.dmg` には
+  このファイルが無いので、Cask の version を 0.3.0 以降にしてから tap へ出す
 
 ## パッケージの構造
 
@@ -100,6 +104,25 @@ app.asar
 `better-sqlite3` のネイティブバイナリだけは asar の外に出している
 （`.node` は asar 内から dlopen できないため）。prebuild が Electron の ABI で
 そのまま動くので、ネイティブビルドは不要。
+
+### CLI の入口（`skillam check`）
+
+`apps/desktop/bin/skillam` を `extraResources` で
+`skillam.app/Contents/Resources/bin/skillam` に同梱している。中身は
+シェルスクリプトで、アプリ本体の Electron を `ELECTRON_RUN_AS_NODE=1` で
+Node として起動し、asar 内の `apps/server/dist/cli.js` を実行する。
+
+- **Node を別に入れなくてよい。** Electron に入っている Node と、Electron の
+  ABI でビルドされた `better-sqlite3` をそのまま使う
+- **symlink から呼ばれても動く。** Homebrew の `binary` スタンザは
+  `$(brew --prefix)/bin/skillam` にリンクを張るだけなので、スクリプトは
+  `realpath "$0"` で .app の中の自分の位置を求めてから Contents を辿る。
+  `realpath` は macOS 13 以降にあり、Cask の対象（Ventura 以降）と揃う
+- **署名と公証の対象に入る。** Resources 配下のファイルなので、.app の署名に
+  含まれる。追加の手順はない
+
+ラッパーの挙動は `apps/desktop/test/cli-wrapper.test.ts` が、偽の .app と
+symlink を一時フォルダに作って確かめている。
 
 ## 制約
 

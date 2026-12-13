@@ -14,7 +14,9 @@ export interface CatalogRouteDeps {
   projects: ProjectsRepository
   secrets: SecretsRepository
   masterKeyProvider: MasterKeyProvider
-  userSkillsRoot: string
+  // Read on every scan: the folder can be changed on the Settings screen
+  // while the server is running.
+  userSkillsRoot: () => string
   userAgentsRoot: string
   pluginsCacheRoot: string
   claudeJsonPath: string
@@ -24,7 +26,7 @@ export const catalogRoutes: FastifyPluginAsync<CatalogRouteDeps> = async (app, d
   app.get('/catalog/skills', async () => {
     const projectPaths = deps.projects.list().map((p) => p.path)
     return scanSkills({
-      userSkillsRoot: deps.userSkillsRoot,
+      userSkillsRoot: deps.userSkillsRoot(),
       pluginsCacheRoot: deps.pluginsCacheRoot,
       projectPaths
     })

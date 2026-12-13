@@ -1,0 +1,20 @@
+#!/bin/sh
+# skillam command-line entry — what Homebrew links onto PATH.
+#
+# The CLI ships inside the app bundle at
+#   Contents/Resources/app.asar/apps/server/dist/cli.js
+# and runs on the app's own Electron binary in Node mode
+# (ELECTRON_RUN_AS_NODE). That gives it the same Node and the same
+# better-sqlite3 build as the app, so a user needs no separate Node install.
+#
+# This file sits at Contents/Resources/bin/skillam. Homebrew calls it through
+# a symlink, so $0 is the link: resolve it before walking up to the bundle.
+# realpath(1) ships with macOS 13, which the cask already requires.
+set -eu
+
+self=$(realpath "$0")
+resources=$(dirname "$(dirname "$self")")
+contents=$(dirname "$resources")
+
+ELECTRON_RUN_AS_NODE=1 exec "$contents/MacOS/skillam" \
+  "$resources/app.asar/apps/server/dist/cli.js" "$@"

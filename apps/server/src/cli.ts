@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs'
-import { openDb } from './db/client.js'
+import { pathToFileURL } from 'node:url'
+import { openDb, resolveDbPath } from './db/client.js'
 import { runMigrations } from './db/migrate.js'
 import { ProjectsRepository } from './projects/projects.repository.js'
 import { ApplyHistoryRepository } from './apply/apply-history.repository.js'
@@ -83,10 +84,9 @@ export async function runCheck(argv: string[], options?: { dbPath?: string }): P
     return { code: 2, output: message }
   }
 
-  const dbPath = options?.dbPath ?? process.env.SKILLAM_DB_PATH
-  if (!dbPath) {
-    return { code: 2, output: 'データベースの場所が指定されていません（SKILLAM_DB_PATH を設定してください）。' }
-  }
+  // Same default as the desktop app and the dev server, so the CLI reads the
+  // database they wrote without any variable set.
+  const dbPath = options?.dbPath ?? resolveDbPath()
   if (dbPath !== ':memory:' && !fs.existsSync(dbPath)) {
     return { code: 2, output: `データベースが見つかりません: ${dbPath}` }
   }
@@ -128,8 +128,18 @@ async function main(): Promise<void> {
   process.exit(result.code)
 }
 
-const isMain = process.argv[1] && import.meta.url === `file://${process.argv[1]}`
-if (isMain) {
+// Whether this module was started as the script rather than imported.
+// Compares URLs, not a hand-built `file://` string: a path with a space is
+// percent-encoded in import.meta.url but not in argv, and a mismatch here
+// means the CLI exits 0 having checked nothing.
+export function isEntryPoint(moduleUrl: string, scriptPath: string | undefined): boolean {
+  if (!scriptPath) {
+    return false
+  }
+  return moduleUrl === pathToFileURL(scriptPath).href
+}
+
+if (isEntryPoint(import.meta.url, process.argv[1])) {
   main().catch((error) => {
     console.error(error)
     process.exit(2)

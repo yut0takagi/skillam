@@ -16,6 +16,6 @@ import { defineConfig } from 'vitest/config'
 // is a much wider blast radius than one config file's extension.
 export default defineConfig({
   test: {
-    projects: ['apps/server', 'apps/web']
+    projects: ['apps/server', 'apps/web', 'apps/desktop']
   }
 })
