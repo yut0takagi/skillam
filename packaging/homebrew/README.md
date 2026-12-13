@@ -58,8 +58,14 @@ tap に置いたあと、実際に入れてみる。
 brew tap yut0takagi/tap
 brew trust --cask yut0takagi/tap/skillam
 brew install --cask skillam
+skillam check                # CLI が PATH に入ったか（DB が無ければ終了コード 2）
 brew uninstall --cask skillam
 ```
+
+`skillam` が見つからなければ、`.dmg` に `Contents/Resources/bin/skillam` が
+入っていない（0.3.0 より前のビルド）か、Cask から `binary` の行が落ちている。
+アプリを一度も開いていない環境では DB が無いので、`skillam check` は
+「データベースが見つかりません」で終了コード 2 を返す。これは正常。
 
 `brew audit --cask skillam` は tap に入っている Cask にしか使えない
 （パス指定は拒否される）ので、tap へ反映したあとに回す。

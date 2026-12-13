@@ -25,6 +25,15 @@ files:
 extraMetadata:
   main: apps/desktop/dist/main.js
 
+# The `skillam` command. It lands at Contents/Resources/bin/skillam, outside
+# the asar, because Homebrew's `binary` stanza links a real file onto PATH.
+# The script runs the CLI inside the asar through this app's Electron binary
+# in Node mode — see bin/skillam.
+extraResources:
+  - from: bin
+    to: bin
+    filter: ['skillam']
+
 # better-sqlite3 ships prebuilt binaries for every platform and its Electron
 # ABI build works as-is (verified against Electron 44 / ABI 149), so no
 # native rebuild step is needed. It must stay unpacked because a .node

@@ -26,6 +26,10 @@ cask "skillam" do
   depends_on macos: :ventura
 
   app "skillam.app"
+  # `skillam check` (drift detection). The script runs the CLI bundled in the
+  # app on the app's own Electron in Node mode, so no separate Node is needed.
+  # Releases before 0.3.0 do not contain it.
+  binary "#{appdir}/skillam.app/Contents/Resources/bin/skillam"
 
   # `brew uninstall` leaves all of this alone; only an explicit
   # `brew uninstall --zap` removes it.
