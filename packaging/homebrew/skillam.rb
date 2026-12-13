@@ -6,9 +6,9 @@ cask "skillam" do
   # leaves `#{arch}` interpolating to nothing on Intel.
   arch arm: "-arm64"
 
-  version "0.2.0"
-  sha256 arm:   "7f69749503f1aa71e82ba0d500d98b4d8f08fd9890baf3703f7573a7587fa656",
-         intel: "d1dcc2236cb44860d95e8307acbb9dc8a4db7aec1d4d111ea8c49ad2cc01e2d1"
+  version "0.3.0"
+  sha256 arm:   "27fd7bed0f846746f0a6512c740cad2e23e63c238f9e4cc5f2cbb6394860b7cf",
+         intel: "a38945d67a1913e3c3fe087eca13757e50370824318674c7515e3fae475fb15a"
 
   url "https://github.com/yut0takagi/skillam/releases/download/v#{version}/skillam-#{version}#{arch}.dmg"
   name "skillam"
