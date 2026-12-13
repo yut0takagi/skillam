@@ -1,3 +1,4 @@
+import os from 'node:os'
 import path from 'node:path'
 
 export function normalizePath(inputPath: string): string {
@@ -22,4 +23,18 @@ export function isPathWithin(candidate: string, root: string): boolean {
     return true
   }
   return normalizedCandidate.startsWith(normalizedRoot + path.sep)
+}
+
+// A path written in a shell profile or typed into the Settings screen is
+// where a leading ~ is most natural, and nothing expands it for us: the shell
+// leaves it alone inside a quoted assignment, and a form field never sees a
+// shell. Without this, "~/custom/skills" names a directory literally called "~".
+export function expandHome(value: string): string {
+  if (value === '~') {
+    return os.homedir()
+  }
+  if (value.startsWith('~/')) {
+    return path.join(os.homedir(), value.slice(2))
+  }
+  return value
 }

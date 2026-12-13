@@ -31,6 +31,10 @@ import { scopesRoutes } from './scopes/scopes.routes.js'
 import { ApplyHistoryRepository } from './apply/apply-history.repository.js'
 import { applyRoutes } from './apply/apply.routes.js'
 import { driftRoutes } from './apply/drift.routes.js'
+import { expandHome } from './lib/paths.js'
+import { AppSettingsRepository } from './settings/app-settings.repository.js'
+import { SkillsRoot } from './settings/skills-root.js'
+import { settingsRoutes } from './settings/settings.routes.js'
 
 export interface CatalogRoots {
   userSkillsRoot?: string
@@ -40,20 +44,6 @@ export interface CatalogRoots {
 }
 
 export type ResolvedCatalogRoots = Required<CatalogRoots>
-
-// A path written in a shell profile is where a leading ~ is most natural, and
-// the shell does not expand it inside a quoted assignment. Expanding it here
-// keeps SKILLAM_USER_SKILLS_ROOT="~/custom/skills" from resolving to a
-// directory literally named "~".
-function expandHome(value: string): string {
-  if (value === '~') {
-    return os.homedir()
-  }
-  if (value.startsWith('~/')) {
-    return path.join(os.homedir(), value.slice(2))
-  }
-  return value
-}
 
 // Precedence: explicit argument, then environment, then the default under the
 // home directory. The argument has to win — it is how the tests point the
@@ -75,13 +65,22 @@ function pick(explicit: string | undefined, envVar: string, fallback: string): s
   return fallback
 }
 
+function defaultUserSkillsRoot(): string {
+  return path.join(os.homedir(), '.claude', 'skills')
+}
+
+// The Skills folder as pinned by the argument or the environment, if either
+// pins it. Unlike the other roots, an unpinned Skills folder can still be
+// chosen on the Settings screen, so "not pinned" has to stay distinguishable
+// from "pinned to the default".
+export function resolveSkillsRootOverride(catalogRoots: CatalogRoots): string | undefined {
+  const picked = pick(catalogRoots.userSkillsRoot, 'SKILLAM_USER_SKILLS_ROOT', '')
+  return picked || undefined
+}
+
 export function resolveCatalogRoots(catalogRoots: CatalogRoots): ResolvedCatalogRoots {
   return {
-    userSkillsRoot: pick(
-      catalogRoots.userSkillsRoot,
-      'SKILLAM_USER_SKILLS_ROOT',
-      path.join(os.homedir(), '.claude', 'skills')
-    ),
+    userSkillsRoot: resolveSkillsRootOverride(catalogRoots) ?? defaultUserSkillsRoot(),
     userAgentsRoot: pick(
       catalogRoots.userAgentsRoot,
       'SKILLAM_USER_AGENTS_ROOT',
@@ -107,8 +106,13 @@ export function buildApp(
 ): FastifyInstance {
   const app = Fastify({ logger: false })
 
-  const { userSkillsRoot, userAgentsRoot, pluginsCacheRoot, claudeJsonPath } =
-    resolveCatalogRoots(catalogRoots)
+  const { userAgentsRoot, pluginsCacheRoot, claudeJsonPath } = resolveCatalogRoots(catalogRoots)
+  const appSettings = new AppSettingsRepository(db)
+  const skillsRoot = new SkillsRoot(
+    appSettings,
+    resolveSkillsRootOverride(catalogRoots),
+    defaultUserSkillsRoot()
+  )
 
   app.register(cors, {
     origin: ['http://localhost:5173', 'http://127.0.0.1:5173'],
@@ -167,10 +171,15 @@ export function buildApp(
     projects: new ProjectsRepository(db),
     secrets: new SecretsRepository(db),
     masterKeyProvider: new MasterKeyProvider(keychainClient),
-    userSkillsRoot,
+    userSkillsRoot: () => skillsRoot.path(),
     userAgentsRoot,
     pluginsCacheRoot,
     claudeJsonPath
+  })
+
+  app.register(settingsRoutes, {
+    settings: appSettings,
+    skillsRoot
   })
 
   app.register(groupsRoutes, {

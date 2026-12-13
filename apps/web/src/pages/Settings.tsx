@@ -4,15 +4,29 @@ import {
   addAutoDetectRoot,
   deleteAutoDetectRoot,
   deleteSecret,
+  getSkillsRoot,
   listAutoDetectRoots,
   listSecrets,
-  revealSecret
+  resetSkillsRoot,
+  revealSecret,
+  setSkillsRoot
 } from '../api/settings.js'
+import type { SkillsRootState } from '../api/types.js'
 import { useApi } from '../lib/useApi.js'
 
+const SKILLS_ROOT_SOURCE_LABEL: Record<SkillsRootState['source'], string> = {
+  default: '既定',
+  setting: '設定済み',
+  override: '環境変数で固定'
+}
+
 export function Settings() {
+  const skillsRootApi = useApi(useCallback(() => getSkillsRoot(), []))
   const rootsApi = useApi(useCallback(() => listAutoDetectRoots(), []))
   const secretsApi = useApi(useCallback(() => listSecrets(), []))
+
+  const [newSkillsRoot, setNewSkillsRoot] = useState('')
+  const [skillsRootError, setSkillsRootError] = useState<string | null>(null)
 
   const [newRootPath, setNewRootPath] = useState('')
   const [addRootError, setAddRootError] = useState<string | null>(null)
@@ -21,6 +35,31 @@ export function Settings() {
   const [pendingSecretDeleteId, setPendingSecretDeleteId] = useState<number | null>(null)
   const [revealedValues, setRevealedValues] = useState<Record<number, string>>({})
   const [revealError, setRevealError] = useState<string | null>(null)
+
+  const handleSaveSkillsRoot = useCallback(async () => {
+    const path = newSkillsRoot.trim()
+    if (!path) {
+      return
+    }
+    setSkillsRootError(null)
+    const result = await setSkillsRoot(path)
+    if (!result.ok) {
+      setSkillsRootError(result.message)
+      return
+    }
+    setNewSkillsRoot('')
+    skillsRootApi.reload()
+  }, [newSkillsRoot, skillsRootApi])
+
+  const handleResetSkillsRoot = useCallback(async () => {
+    setSkillsRootError(null)
+    const result = await resetSkillsRoot()
+    if (!result.ok) {
+      setSkillsRootError(result.message)
+      return
+    }
+    skillsRootApi.reload()
+  }, [skillsRootApi])
 
   const handleAddRoot = useCallback(async () => {
     const path = newRootPath.trim()
@@ -80,6 +119,8 @@ export function Settings() {
     }
   }, [pendingSecretDeleteId, secretsApi, handleHide])
 
+  const skillsRoot = skillsRootApi.data
+  const skillsRootLocked = skillsRoot?.source === 'override'
   const roots = rootsApi.data ?? []
   const secrets = secretsApi.data ?? []
 
@@ -88,9 +129,76 @@ export function Settings() {
       <div className="topbar">
         <p className="crumb">Settings</p>
         <h1>設定</h1>
-        <p className="page-note">自動検出ルートとシークレットを管理します。</p>
+        <p className="page-note">Skill の読み取り元、自動検出ルート、シークレットを管理します。</p>
       </div>
       <div className="body">
+        <section>
+          <div className="sec-head">
+            <h2>Skill の読み取り元</h2>
+          </div>
+          {skillsRootApi.loading ? (
+            <p>読み込み中…</p>
+          ) : skillsRootApi.error ? (
+            <p className="empty">{skillsRootApi.error}</p>
+          ) : skillsRoot ? (
+            <div className="tbl-wrap">
+              <table>
+                <tbody>
+                  <tr>
+                    <td className="cell-path">{skillsRoot.path}</td>
+                    <td>
+                      <span className={skillsRoot.source === 'setting' ? 'pill pill-ok' : 'pill pill-mute'}>
+                        {SKILLS_ROOT_SOURCE_LABEL[skillsRoot.source]}
+                      </span>
+                    </td>
+                    <td className="actions">
+                      {skillsRoot.source === 'setting' ? (
+                        <button type="button" className="btn btn-sm" onClick={handleResetSkillsRoot}>
+                          既定に戻す
+                        </button>
+                      ) : null}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+
+          {skillsRoot && !skillsRoot.exists ? (
+            <p className="empty">このフォルダが見つかりません。カタログに Skill が出ません。</p>
+          ) : null}
+          {skillsRootError ? <p className="empty">{skillsRootError}</p> : null}
+
+          <div className="toolbar">
+            <div className="field grow">
+              <input
+                type="text"
+                aria-label="Skill を読み込むフォルダ"
+                placeholder="~/.skillam/library"
+                value={newSkillsRoot}
+                disabled={skillsRootLocked}
+                onChange={(event) => setNewSkillsRoot(event.target.value)}
+              />
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={skillsRootLocked}
+              onClick={handleSaveSkillsRoot}
+            >
+              保存
+            </button>
+          </div>
+          <p className="hint">
+            Claude Code は ~/.claude/skills の Skill を全プロジェクトで常に読み込みます。そこにある Skill は、skillam
+            からプロジェクトごとに外せません。プロジェクトごとに配りたい Skill は別のフォルダ（例:
+            ~/.skillam/library）に置き、そのフォルダをここで指定してください。カタログはこのフォルダの Skill を候補に出します。
+          </p>
+          {skillsRootLocked ? (
+            <p className="hint">環境変数 SKILLAM_USER_SKILLS_ROOT で固定されているため、ここでは変更できません。</p>
+          ) : null}
+        </section>
+
         <section>
           <div className="sec-head">
             <h2>自動検出ルート</h2>

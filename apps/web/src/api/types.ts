@@ -89,6 +89,15 @@ export interface AutoDetectRoot {
   createdAt: string
 }
 
+// Where the catalog reads the user's own Skills. 'override' means
+// SKILLAM_USER_SKILLS_ROOT pins it and the screen cannot change it.
+export interface SkillsRootState {
+  path: string
+  source: 'default' | 'setting' | 'override'
+  defaultPath: string
+  exists: boolean
+}
+
 export interface SecretSummary {
   id: number
   refName: string
