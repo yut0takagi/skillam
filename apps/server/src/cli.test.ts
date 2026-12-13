@@ -1,13 +1,14 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type Database from 'better-sqlite3'
 import { openDb } from './db/client.js'
 import { runMigrations } from './db/migrate.js'
 import { buildApp } from './app.js'
 import { InMemoryKeychainClient } from './secrets/in-memory-keychain-client.js'
-import { runCheck } from './cli.js'
+import { isEntryPoint, runCheck } from './cli.js'
 
 describe('runCheck', () => {
   let db: Database.Database
@@ -217,5 +218,67 @@ describe('runCheck', () => {
     expect(result.output).not.toContain('materialized-changed')
     expect(result.output).not.toContain('symlink')
     expect(result.output).not.toContain('シンボリックリンク')
+  })
+
+  // The README documents `skillam check` with no variables set, and the
+  // desktop app keeps its data at ~/.skillam/skillam.db. A CLI that demands
+  // SKILLAM_DB_PATH cannot read the database the app it ships with wrote.
+  describe('without SKILLAM_DB_PATH', () => {
+    let savedHome: string | undefined
+    let savedDbPath: string | undefined
+
+    beforeEach(() => {
+      savedHome = process.env.HOME
+      savedDbPath = process.env.SKILLAM_DB_PATH
+      delete process.env.SKILLAM_DB_PATH
+    })
+
+    afterEach(() => {
+      process.env.HOME = savedHome
+      if (savedDbPath === undefined) {
+        delete process.env.SKILLAM_DB_PATH
+      } else {
+        process.env.SKILLAM_DB_PATH = savedDbPath
+      }
+    })
+
+    it('reads the database the desktop app uses, under the home directory', async () => {
+      await registerAndApply()
+      const home = path.join(scratchRoot, 'home')
+      fs.mkdirSync(path.join(home, '.skillam'), { recursive: true })
+      fs.copyFileSync(dbPath, path.join(home, '.skillam', 'skillam.db'))
+      process.env.HOME = home
+
+      const result = await runCheck(['check'])
+
+      expect(result.code).toBe(0)
+      expect(result.output).toContain(projectPath)
+    })
+  })
+})
+
+describe('isEntryPoint', () => {
+  it('matches when the script path and the module URL name the same file', () => {
+    const scriptPath = '/Applications/skillam.app/Contents/Resources/app.asar/apps/server/dist/cli.js'
+
+    expect(isEntryPoint(pathToFileURL(scriptPath).href, scriptPath)).toBe(true)
+  })
+
+  // A file URL percent-encodes the space; argv does not. Comparing the raw
+  // strings made the CLI exit 0 without running when installed under a path
+  // with a space — a silent pass, which is worse than a crash for a check
+  // that CI relies on.
+  it('matches when the path contains a space', () => {
+    const scriptPath = '/Users/me/My Apps/skillam.app/Contents/Resources/app.asar/apps/server/dist/cli.js'
+
+    expect(isEntryPoint(pathToFileURL(scriptPath).href, scriptPath)).toBe(true)
+  })
+
+  it('does not match when imported from another module', () => {
+    expect(isEntryPoint(pathToFileURL('/x/dist/cli.js').href, '/x/dist/index.js')).toBe(false)
+  })
+
+  it('does not match when there is no script path', () => {
+    expect(isEntryPoint(pathToFileURL('/x/dist/cli.js').href, undefined)).toBe(false)
   })
 })
