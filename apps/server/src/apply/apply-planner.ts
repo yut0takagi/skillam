@@ -81,17 +81,36 @@ export interface ApplyPlan {
 }
 
 const GITIGNORE_RELATIVE_PATH = path.join('.claude', '.gitignore')
+const CLAUDE_DIR_PREFIX = '.claude/'
 
-// Written alongside whatever skillam materializes so a shared repository does
-// not pick up this machine's symlinks. Only covers what skillam owns; a
-// settings.json the team committed is deliberately absent, because skillam
-// does not manage that file and must not start ignoring it on their behalf.
-const GITIGNORE_CONTENT = `# skillam が管理する範囲。このマシン固有のパスを指すためコミットしない。
-settings.local.json
-skills/
-agents/
-commands/
-`
+// gitignore treats these as glob syntax; a skill named "demo[1]" must match
+// only itself.
+function escapeGitignorePattern(name: string): string {
+  return name.replace(/[\\*?[]/g, (char) => `\\${char}`)
+}
+
+// Written alongside whatever skillam materializes so a repository does not
+// pick up this machine's symlinks. It lists each path skillam placed, never a
+// whole directory: a repository that versions its own .claude/skills must
+// keep seeing new ones in git status. A settings.json the team committed is
+// deliberately absent, because skillam does not manage that file.
+//
+// The file ignores itself. Its lines name the roles applied on this machine,
+// so committing it would hand one person's selection to every clone.
+function gitignoreContentFor(entries: DesiredEntry[]): string {
+  const lines = entries
+    .map((entry) => entry.path)
+    .filter((relativePath) => relativePath.startsWith(CLAUDE_DIR_PREFIX))
+    .map((relativePath) => `/${escapeGitignorePattern(relativePath.slice(CLAUDE_DIR_PREFIX.length))}`)
+  return [
+    '# skillam が置いたもの。このマシン固有のパスを指すためコミットしない。',
+    '# 中身はこのマシンで適用したロールごとに変わるので、このファイル自身も無視する。',
+    '/.gitignore',
+    '/settings.local.json',
+    ...lines,
+    ''
+  ].join('\n')
+}
 
 function formatJson(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`
@@ -233,13 +252,14 @@ export function buildApplyPlanForRoles(
   // agents or commands leaves no machine-local paths behind, so writing a
   // .gitignore would be skillam touching a file for no reason.
   if (desired.length > 0) {
-    desired.push({ kind: 'file', path: GITIGNORE_RELATIVE_PATH, content: GITIGNORE_CONTENT })
+    desired.push({ kind: 'file', path: GITIGNORE_RELATIVE_PATH, content: gitignoreContentFor(desired) })
   }
 
   // Refuse before planning any write: a tracked destination means a commit
   // would publish this machine's absolute paths to every other clone. The
-  // .gitignore skillam writes is exempt — committing that one is harmless and
-  // is in fact what a team would want.
+  // .gitignore skillam writes is exempt: it holds no absolute paths, and a
+  // project that already tracks one is caught by the materialize conflict
+  // check instead.
   const trackedPaths = listTrackedPaths(project.path)
   if (trackedPaths.length > 0) {
     const collisions = [

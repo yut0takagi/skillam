@@ -340,19 +340,91 @@ describe('buildApplyPlan', () => {
       expect(() => buildApplyPlan(deps, project(), roleId)).toThrow(GitTrackedTargetError)
     })
 
-    it('plans a .claude/.gitignore that hides what skillam materializes', () => {
+    // Applies the plan's links and files to disk, then asks git what it would
+    // show. Asserting on git's answer rather than on the .gitignore text keeps
+    // the test honest about pattern semantics (a symlink is not a directory to
+    // git, so a trailing slash would silently stop matching it).
+    function untrackedAfterApplying(plan: ReturnType<typeof buildApplyPlan>): string[] {
+      for (const op of plan.operations) {
+        fs.mkdirSync(path.dirname(op.path), { recursive: true })
+        if (op.type === 'create-link') {
+          fs.symlinkSync(op.target, op.path)
+        } else if (op.type === 'write-file') {
+          fs.writeFileSync(op.path, op.content)
+        }
+      }
+      fs.writeFileSync(plan.settingsFile.path, plan.settingsFile.after)
+      const out = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], {
+        cwd: projectPath,
+        encoding: 'utf-8'
+      })
+      return out
+        .split('\n')
+        .filter((line) => line.length > 0)
+        .map((line) => line.slice(3))
+    }
+
+    function roleWithSkillAndAgent(): void {
       const skillDir = path.join(scratchRoot, 'store', 'skills', 'demo')
       fs.mkdirSync(skillDir, { recursive: true })
       fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '# demo\n')
       new RoleSkillsRepository(db).replaceForRole(roleId, [{ skillSource: 'user', skillPath: skillDir }])
+      new RoleAgentsRepository(db).replaceForRole(roleId, [
+        { name: 'writer', markdownBody: '# writer', source: 'authored' }
+      ])
+    }
+
+    function initRepoWithoutGlobalIgnores(): void {
+      initRepo()
+      // The developer's global excludes (e.g. **/.claude/settings.local.json)
+      // would otherwise hide the very paths these tests are about.
+      git('config', 'core.excludesFile', '/dev/null')
+    }
+
+    it('hides what it materializes, including its own .gitignore, from git status', () => {
+      initRepoWithoutGlobalIgnores()
+      roleWithSkillAndAgent()
 
       const plan = buildApplyPlan(deps, project(), roleId)
-      const ignore = plan.operations.find((op) => op.path === path.join(projectPath, '.claude', '.gitignore'))
 
-      expect(ignore).toMatchObject({ type: 'write-file' })
-      const content = (ignore as { content: string }).content
-      expect(content).toContain('settings.local.json')
-      expect(content).toContain('skills/')
+      expect(untrackedAfterApplying(plan)).toEqual([])
+    })
+
+    // Glob characters in a skill's directory name must match literally: the
+    // pattern "demo[1]" would otherwise match "demo1" and miss the link.
+    it('hides a materialized skill whose name contains glob characters', () => {
+      initRepoWithoutGlobalIgnores()
+      const skillDir = path.join(scratchRoot, 'store', 'skills', 'demo[1]*')
+      fs.mkdirSync(skillDir, { recursive: true })
+      fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '# demo\n')
+      new RoleSkillsRepository(db).replaceForRole(roleId, [{ skillSource: 'user', skillPath: skillDir }])
+      fs.mkdirSync(path.join(projectPath, '.claude', 'skills', 'demo1x'), { recursive: true })
+      fs.writeFileSync(path.join(projectPath, '.claude', 'skills', 'demo1x', 'SKILL.md'), '# own\n')
+
+      const plan = buildApplyPlan(deps, project(), roleId)
+
+      expect(untrackedAfterApplying(plan)).toEqual(['.claude/skills/demo1x/SKILL.md'])
+    })
+
+    // A repository that versions its own .claude/skills, agents or commands
+    // must keep seeing new ones in git status after a role is applied.
+    // Ignoring whole directories would hide them and they would never get
+    // committed.
+    it("leaves the project's own skills, agents and commands visible to git", () => {
+      initRepoWithoutGlobalIgnores()
+      roleWithSkillAndAgent()
+      for (const own of ['skills/own/SKILL.md', 'agents/mine.md', 'commands/do.md']) {
+        fs.mkdirSync(path.dirname(path.join(projectPath, '.claude', own)), { recursive: true })
+        fs.writeFileSync(path.join(projectPath, '.claude', own), '# own\n')
+      }
+
+      const plan = buildApplyPlan(deps, project(), roleId)
+
+      expect(untrackedAfterApplying(plan).sort()).toEqual([
+        '.claude/agents/mine.md',
+        '.claude/commands/do.md',
+        '.claude/skills/own/SKILL.md'
+      ])
     })
   })
 })
