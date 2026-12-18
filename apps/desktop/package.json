@@ -14,7 +14,7 @@
   },
   "devDependencies": {
     "@electron/notarize": "^2.5.0",
-    "electron": "44.0.0",
+    "electron": "44.12.2",
     "electron-builder": "^26.15.3",
     "typescript": "^5.9.3",
     "vitest": "^4.1.11"

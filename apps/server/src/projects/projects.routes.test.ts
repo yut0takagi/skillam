@@ -348,7 +348,8 @@ describe('projects routes', () => {
       expect(response.statusCode).toBe(404)
     })
 
-    it('rejects registering the same directory twice under different case (case-insensitive filesystem)', async () => {
+    // Linux の既定のファイルシステムは大文字小文字を区別するので、MYPROJECT は別のフォルダとして扱われる（CI は Linux）
+    it.skipIf(process.platform === 'linux')('rejects registering the same directory twice under different case (case-insensitive filesystem)', async () => {
       const fs = await import('node:fs')
       const os = await import('node:os')
       const path = await import('node:path')
