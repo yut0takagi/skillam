@@ -26,7 +26,8 @@ export async function startServer(options: StartServerOptions): Promise<StartedS
   await app.listen({ port: options.port, host })
 
   const bound = app.addresses()[0]
-  if (!bound) {
+  // fastify 5.12 から、Unix ソケットで待ち受けたときは文字列が返る型になった。ここは TCP のポートだけを扱う
+  if (!bound || typeof bound === 'string') {
     await app.close()
     db.close()
     throw new Error('サーバーがポートを取得できませんでした')
