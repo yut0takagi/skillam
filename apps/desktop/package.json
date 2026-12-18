@@ -13,17 +13,17 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@electron/notarize": "^2.5.0",
-    "electron": "44.12.2",
+    "@electron/notarize": "^3.1.2",
+    "electron": "45.7.0",
     "electron-builder": "^26.15.3",
-    "typescript": "^5.9.3",
-    "vitest": "^4.1.11"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   },
   "description": "Manage Claude Code Skills, MCP servers, subagents and permissions as IAM-like roles.",
   "author": "Yuto Takagi",
   "dependencies": {
-    "@fastify/cors": "^11.3.0",
-    "better-sqlite3": "^13.0.3",
+    "@fastify/cors": "^11.4.3",
+    "better-sqlite3": "^13.2.0",
     "fastify": "^5.0.0"
   }
 }
